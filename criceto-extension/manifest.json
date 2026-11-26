@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Criceto virtuale",
-  "version": "1.0",
-  "description": "Un criceto animato che insegue il cursore su ogni pagina web.",
+  "version": "2.0",
+  "description": "Un criceto in pixel art che insegue il cursore su ogni pagina: accarezzalo, guardalo dormire sul puntatore, scegli il colore.",
+  "permissions": ["storage"],
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["hamster.js"],
+      "js": ["sprites.js", "hamster.js"],
       "run_at": "document_idle",
       "all_frames": false
     }
