@@ -25,7 +25,9 @@
   const WANDER_SPEED = 52;   // velocità del vagabondaggio (px al secondo)
   const WANDER_PAUSE = [1100, 3200]; // pausa tra uno spostamento e l'altro (ms)
   const NAMES = ['Luna', 'Siria', 'Andrea', 'Coto', 'Luffy', 'Pixy'];
-  const STORAGE_KEY = 'criceto.colore';
+  const STORAGE_KEY = 'criceto.stato';    // criceti salvati: nome, colore, posizione
+  const LEGACY_KEY = 'criceto.colore';    // vecchia preferenza singola (migrazione)
+  const SAVE_DEBOUNCE = 900;              // ms di quiete prima di scrivere su storage
 
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -71,6 +73,7 @@
     if (parent) parent.appendChild(d);
     return d;
   };
+  const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
   const rgb = (hex) => [
     parseInt(hex.slice(1, 3), 16),
     parseInt(hex.slice(3, 5), 16),
@@ -148,18 +151,13 @@
     },
   };
 
-  /** Cambia la colorazione di UN criceto: ognuno ha la sua. */
-  function setPalette(pet, index, save) {
+  /** Cambia la colorazione di UN criceto: ognuno ha la sua e non tocca gli altri. */
+  function setPalette(pet, index) {
     const n = SPRITES.palettes.length;
     pet.pal = ((index % n) + n) % n;
     pet.drawn = '';                      // forza il ridisegno di quel criceto
-    if (save) store.set(STORAGE_KEY, pet.pal);
+    queueSave();
   }
-  store.get(STORAGE_KEY, (v) => {
-    if (typeof v !== 'number') return;
-    defaultPal = ((v % SPRITES.palettes.length) + SPRITES.palettes.length) % SPRITES.palettes.length;
-    if (pets[0]) setPalette(pets[0], defaultPal, false);   // arriva async: ricolora il primo
-  });
 
   // ---------- Stato globale ----------
   const pets = [];
@@ -167,7 +165,7 @@
   let sleepTimer = 0, hidden = false, menuPet = null, menuOpen = false, last = 0, raf = 0;
 
   // ---------- Un criceto ----------
-  function createPet(name, pal) {
+  function createPet(name, pal, pos) {
     const el = div('pet');
     const hop = div('hop', el);
     const canvas = document.createElement('canvas');
@@ -184,11 +182,11 @@
     const slot = pets.length;
     const pet = {
       name, pal, el, hop, canvas, ctx, zzz, tag, slot,
-      x: innerWidth - 100 - slot * 44,
-      y: innerHeight - 60 - (slot % 2) * 46,
+      x: pos ? clamp(pos.x, SIZE / 2, innerWidth - SIZE / 2) : innerWidth - 100 - slot * 44,
+      y: pos ? clamp(pos.y, SIZE / 2, innerHeight - SIZE / 2) : innerHeight - 60 - (slot % 2) * 46,
       facing: 1, state: 'idle', frame: 0, frameAt: 0,
       happyUntil: 0, asleep: false, drawn: '', hover: false, tagUntil: 0,
-      wanderTo: null, nextWander: 0,
+      wanderTo: null, nextWander: 0, moving: false,
     };
     if (pet.x < SIZE) pet.x = SIZE;
     if (pet.y < SIZE) pet.y = SIZE;
@@ -222,12 +220,52 @@
     return pets.length % SPRITES.palettes.length;
   }
 
-  function spawn(name) {
+  function spawn(name, pal, pos) {
     if (pets.length >= MAX_PETS) return null;
-    const pal = pets.length === 0 ? defaultPal : nextPalette();
-    const pet = createPet(name || nextName(), pal);
+    const n = SPRITES.palettes.length;
+    const wanted = Number.isInteger(pal) ? ((pal % n) + n) % n
+      : pets.length === 0 ? defaultPal : nextPalette();
+    const pet = createPet(name || nextName(), wanted, pos);
     armSleep();
+    queueSave();
     return pet;
+  }
+
+  // ---------- Persistenza: nome, colore e posizione sopravvivono al reload ----------
+  let saveTimer = 0;
+  const snapshot = () => ({
+    v: 1,
+    pets: pets.map((p) => ({ name: p.name, pal: p.pal, x: Math.round(p.x), y: Math.round(p.y) })),
+  });
+  function queueSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => store.set(STORAGE_KEY, snapshot()), SAVE_DEBOUNCE);
+  }
+  function flushSave() {
+    clearTimeout(saveTimer);
+    store.set(STORAGE_KEY, snapshot());
+  }
+
+  function restore() {
+    store.get(STORAGE_KEY, (state) => {
+      const saved = state && Array.isArray(state.pets) ? state.pets.slice(0, MAX_PETS) : [];
+      store.get(LEGACY_KEY, (legacy) => {
+        for (const p of saved) {
+          if (!p || typeof p !== 'object') continue;
+          const pos = Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null;
+          const pet = spawn(typeof p.name === 'string' ? p.name : undefined,
+            Number.isInteger(p.pal) ? p.pal : undefined, pos);
+          if (pet) pet.nextWander = performance.now() + 800;
+        }
+        if (!pets.length) {
+          // primo avvio: si riparte dalla vecchia preferenza, se c'era
+          defaultPal = Number.isInteger(legacy) ? legacy : 0;
+          spawn(NAMES[0]);
+        }
+        armSleep();
+        startLoop();
+      });
+    });
   }
 
   // ---------- Disegno ----------
@@ -329,6 +367,9 @@
       if (Math.abs(faceDx) > 6) pet.facing = faceDx > 0 ? 1 : -1;
     }
 
+    if (pet.moving && !moving) queueSave();     // si è fermato: la posizione va salvata
+    pet.moving = moving;
+
     animate(pet, now, moving, speed);
   }
 
@@ -427,13 +468,14 @@
         p.name = name.trim().slice(0, 24);
         p.tag.textContent = p.name;
         p.tagUntil = performance.now() + TAG_MS;
+        queueSave();
       }
     });
     item(pets.length < MAX_PETS ? 'Nuovo criceto' : 'Massimo raggiunto', () => {
       if (pets.length < MAX_PETS) spawn();
     });
     item('Colore: ' + SPRITES.palettes[pet.pal].label, (p) => {
-      if (p) setPalette(p, p.pal + 1, true);
+      if (p) setPalette(p, p.pal + 1);       // cambia solo questo criceto
     });
     item('Nascondi tutti  (Alt+Maiusc+H)', () => setHidden(true));
 
@@ -497,7 +539,8 @@
     }
   });
 
-  spawn(NAMES[0]);
-  armSleep();
-  startLoop();
+  addEventListener('pagehide', flushSave);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+
+  restore();
 })();

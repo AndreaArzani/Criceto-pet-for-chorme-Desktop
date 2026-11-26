@@ -17,6 +17,7 @@ Disponibile come **estensione per Chrome / Firefox**.
 * **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Rinomina…*, *Nuovo criceto*, *Colore*, *Nascondi tutti*
 * **6 colorazioni** (dorato, bianco, nero, grigio, cannella, menta): **ogni criceto ha la sua**, i nuovi prendono la prima libera e si cambia dal menu del singolo criceto; la scelta del primo è salvata e sopravvive al riavvio
 * `Alt` + `Maiusc` + `H` per nasconderlo o mostrarlo
+* **Persistente**: nome, colore e posizione di ogni criceto sopravvivono al reload della pagina (e al riavvio del browser)
 * Leggero: nessuna richiesta di rete, nessun dato raccolto, il canvas si ridisegna solo al cambio di frame
 
 ## Struttura
@@ -122,6 +123,7 @@ partenza, non rilegge i progetti già salvati.
 
 * Non funziona su pagine interne del browser (`chrome://`, `about:`, Chrome Web Store, visualizzatore PDF).
 * Funziona solo dentro il browser, non sul desktop.
+* Lo stato salvato è uno solo per tutto il browser: con più tab aperte ogni tab salva i suoi criceti, quindi vince l'ultima che scrive.
 
 ## Contribuire
 
@@ -133,5 +135,5 @@ partenza, non rilegge i progetti già salvati.
 ## Privacy
 
 Il codice non effettua richieste di rete e non legge né salva dati: vive in uno Shadow DOM e
-reagisce solo ai movimenti del mouse e al click sul criceto. L'unica preferenza salvata è la
-colorazione scelta, in `chrome.storage.local`.
+reagisce solo ai movimenti del mouse e al click sul criceto. L'unica cosa salvata è la lista dei
+criceti (nome, colore, posizione) in `chrome.storage.local`, su questo dispositivo.
