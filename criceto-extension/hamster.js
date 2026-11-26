@@ -175,7 +175,7 @@
   };
 
   function paint(name, index) {
-    const key = palIdx + '|' + name + '|' + index;
+    const key = palIdx + '|' + facing + '|' + name + '|' + index; // il verso entra nella chiave
     if (key === drawn) return;
     drawn = key;
     ctx.setTransform(1, 0, 0, 1, 0, 0);

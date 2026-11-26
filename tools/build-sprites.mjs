@@ -40,16 +40,6 @@ function ellipse(g, cx, cy, rx, ry, ch) {
 
 const circle = (g, cx, cy, r, ch) => ellipse(g, cx, cy, r, r, ch);
 
-/** Colonna più a sinistra dell'ellisse per ogni riga: stacca la testa dal corpo. */
-function leftEdge(g, cx, cy, rx, ry, ch, yFrom, yTo) {
-  for (let y = Math.max(0, yFrom); y <= Math.min(H - 1, yTo); y++) {
-    const dy = (y - cy) / ry;
-    if (dy * dy > 1) continue;
-    const x = Math.round(cx - rx * Math.sqrt(1 - dy * dy));
-    if (x >= 0 && x < W && g[y][x] !== '.') g[y][x] = ch;
-  }
-}
-
 /** Sposta il disegno di `dx` colonne: tiene il criceto dentro la griglia. */
 function shift(g, dx) {
   return g.map((row) => {
@@ -89,42 +79,55 @@ function awake(o = {}) {
   const bob = o.bob | 0;
   const up = o.earsUp ? 1 : 0;
   const eyes = o.eyes || 'open';
-  const bodyRy = o.bodyRy || 7;
-  const hind = o.hind || [10, 27];
-  const front = o.front || [20, 27];
+  const bodyRy = o.bodyRy || 9;
+  const hind = o.hind || [12, 27];
+  const front = o.front || [18, 27];
 
-  circle(g, 5, 21 + bob, 1.6, '2'); // codina
-  ellipse(g, hind[0], hind[1], 2, 2.6, '2'); // zampa posteriore
-  ellipse(g, front[0], front[1], 2, 2.6, '3'); // zampa anteriore
-
-  ellipse(g, 15, 19.5 + bob, 10, bodyRy, '1'); // corpo
-  ellipse(g, 11.5, 15.5 + bob, 6, 3.5, '2'); // macchia sulla schiena
-  ellipse(g, 17, 23 + bob, 7, 3.2, '3'); // pancia
-
-  ellipse(g, 20, 11 + bob - up, 2.8, 2.8, '2'); // orecchio dietro
-  ellipse(g, 20, 11 + bob - up, 1.3, 1.3, '4');
-
-  ellipse(g, 23, 17 + bob, 7, 6.5, '1'); // testa
-  leftEdge(g, 23, 17 + bob, 7, 6.5, '2', 12 + bob, 23 + bob);
-
-  ellipse(g, 26.5, 11 + bob - up, 2.6, 2.6, '2'); // orecchio davanti
-  ellipse(g, 26.5, 11 + bob - up, 1.2, 1.2, '4');
-
-  ellipse(g, 27, 21 + bob, 3.2, 2.2, '3'); // muso
-  ellipse(g, 24, 21 + bob, 1.1, 1.1, '8'); // guancia
-  set(g, 29, 18 + bob, '4'); // naso
-  set(g, 30, 18 + bob, '4');
-
-  if (eyes === 'open') {
-    for (let x = 26; x <= 27; x++) for (let y = 15 + bob; y <= 16 + bob; y++) set(g, x, y, '5');
-    set(g, 27, 15 + bob, '6');
-  } else if (eyes === 'closed') {
-    for (let x = 25; x <= 27; x++) set(g, x, 16 + bob, '5');
-  } else {
-    set(g, 25, 16 + bob, '5');
-    set(g, 26, 15 + bob, '5');
-    set(g, 27, 16 + bob, '5');
+  circle(g, 3.5, 20 + bob, 1.4, '2'); // coda
+  for (const foot of [hind, front]) {
+    ellipse(g, foot[0], foot[1], 1.9, 1.7, '3'); // zampa appoggiata
+    set(g, foot[0], foot[1] + 1, '4'); // cuscinetto
   }
+
+  ellipse(g, 13.5, 19 + bob, 9.5, bodyRy, '1'); // corpo tondo
+  ellipse(g, 9, 18 + bob, 4.5, 6.5, '2'); // ombra sul groppone (lato coda)
+  ellipse(g, 17, 23.5 + bob, 6, 3.4, '3'); // pancia chiara
+
+  ellipse(g, 21, 15.5 + bob, 7.5, 7, '1'); // testa che sporge verso il muso
+
+  ellipse(g, 13, 8.5 + bob - up, 2.3, 2.3, '2'); // orecchio piccolo
+  ellipse(g, 13, 8.5 + bob - up, 1, 1, '3');
+  ellipse(g, 20, 7.5 + bob - up, 3, 3, '2'); // orecchio grande rosa
+  ellipse(g, 20, 7.5 + bob - up, 1.7, 1.7, '4');
+
+  ellipse(g, 27, 19.5 + bob, 3.2, 2.6, '3'); // muso chiaro
+  set(g, 29, 18 + bob, '4'); // naso
+  set(g, 29, 19 + bob, '4');
+  set(g, 28, 21 + bob, '4'); // labbro
+
+  if (eyes === 'open') { // occhio grande con riflesso
+    for (let x = 23; x <= 26; x++) {
+      set(g, x, 14 + bob, '5');
+      set(g, x, 15 + bob, '5');
+    }
+    set(g, 24, 13 + bob, '5');
+    set(g, 25, 13 + bob, '5');
+    set(g, 24, 16 + bob, '5');
+    set(g, 25, 16 + bob, '5');
+    set(g, 25, 14 + bob, '6');
+  } else if (eyes === 'closed') {
+    for (let x = 23; x <= 26; x++) set(g, x, 15 + bob, '5');
+  } else { // occhio sorridente
+    set(g, 23, 15 + bob, '5');
+    set(g, 24, 14 + bob, '5');
+    set(g, 25, 14 + bob, '5');
+    set(g, 26, 15 + bob, '5');
+  }
+
+  ellipse(g, 19, 24 + bob, 2, 2, '3'); // zampa davanti raccolta
+  ellipse(g, 22.5, 22.5 + bob, 1.6, 1.6, '3');
+  set(g, 19, 25 + bob, '4');
+  set(g, 22, 22 + bob, '4');
 
   return outline(shift(g, -1));
 }
@@ -134,21 +137,19 @@ function asleep(o = {}) {
   const bodyRy = o.bodyRy || 5.5;
   const bob = o.bob | 0;
 
-  circle(g, 5, 23 + bob, 1.5, '2');
-  ellipse(g, 16, 22 + bob, 11, bodyRy, '1'); // corpo acciambellato
-  ellipse(g, 13, 19.5 + bob, 6.5, 2.6, '2');
-  ellipse(g, 18, 25 + bob, 7, 2.4, '3');
-  ellipse(g, 21, 16.5 + bob, 2.4, 2.4, '2'); // orecchie abbassate
-  ellipse(g, 21, 16.5 + bob, 1.2, 1.2, '4');
-  ellipse(g, 24, 20 + bob, 6, 5, '1'); // testa appoggiata
-  leftEdge(g, 24, 20 + bob, 6, 5, '2', 16 + bob, 24 + bob);
-  ellipse(g, 27, 15.5 + bob, 2.2, 2.2, '2');
-  ellipse(g, 27, 15.5 + bob, 1.1, 1.1, '4');
-  ellipse(g, 27, 22.5 + bob, 3.4, 2.2, '3');
-  ellipse(g, 24.5, 22.5 + bob, 1.2, 1.2, '8');
-  set(g, 29, 21 + bob, '4');
-  set(g, 30, 21 + bob, '4');
-  for (let x = 25; x <= 27; x++) set(g, x, 19 + bob, '5'); // occhio chiuso
+  circle(g, 3.5, 23 + bob, 1.4, '2'); // coda
+  ellipse(g, 15, 22 + bob, 10, bodyRy, '1'); // corpo acciambellato
+  ellipse(g, 10, 20 + bob, 4.5, 4.5, '2'); // ombra sul groppone
+  ellipse(g, 18, 25.5 + bob, 6, 2.6, '3'); // pancia appoggiata
+  ellipse(g, 21, 19.5 + bob, 6.5, 5.5, '1'); // testa appoggiata
+  ellipse(g, 13, 16.5 + bob, 2.2, 2.2, '2'); // orecchio piccolo, abbassato
+  ellipse(g, 13, 16.5 + bob, 1, 1, '3');
+  ellipse(g, 20, 14.5 + bob, 2.6, 2.6, '2'); // orecchio grande, abbassato
+  ellipse(g, 20, 14.5 + bob, 1.4, 1.4, '4');
+  ellipse(g, 26, 21.5 + bob, 3, 2.4, '3'); // muso
+  set(g, 29, 20 + bob, '4');
+  set(g, 28, 22 + bob, '4');
+  for (let x = 23; x <= 26; x++) set(g, x, 19 + bob, '5'); // occhio chiuso
   return outline(shift(g, -1));
 }
 
@@ -157,20 +158,20 @@ function asleep(o = {}) {
 /** [nome stato, durata ms, griglia] */
 const FRAMES = [
   ['idle', 520, awake({})],
-  ['idle', 520, awake({ bodyRy: 7.4, eyes: 'closed' })],
+  ['idle', 520, awake({ bodyRy: 10, eyes: 'closed' })],
 
-  ['walk', 130, awake({ hind: [9, 26], front: [21, 27] })],
-  ['walk', 130, awake({ hind: [10, 27], front: [20, 26], bob: -1 })],
-  ['walk', 130, awake({ hind: [11, 27], front: [19, 26] })],
-  ['walk', 130, awake({ hind: [10, 26], front: [20, 27], bob: -1 })],
+  ['walk', 130, awake({ hind: [12, 26], front: [20, 27] })],
+  ['walk', 130, awake({ hind: [13, 27], front: [19, 26], bob: -1 })],
+  ['walk', 130, awake({ hind: [14, 27], front: [18, 26] })],
+  ['walk', 130, awake({ hind: [13, 26], front: [19, 27], bob: -1 })],
 
-  ['run', 90, awake({ hind: [8, 26], front: [22, 26], bob: -1 })],
-  ['run', 90, awake({ hind: [10, 28], front: [20, 26] })],
-  ['run', 90, awake({ hind: [12, 26], front: [18, 26], bob: -1 })],
-  ['run', 90, awake({ hind: [10, 26], front: [20, 28] })],
+  ['run', 90, awake({ hind: [10, 26], front: [22, 26], bob: -1 })],
+  ['run', 90, awake({ hind: [13, 28], front: [19, 26] })],
+  ['run', 90, awake({ hind: [16, 26], front: [16, 26], bob: -1 })],
+  ['run', 90, awake({ hind: [13, 26], front: [19, 28] })],
 
   ['sleep', 900, asleep({})],
-  ['sleep', 900, asleep({ bodyRy: 6.2 })],
+  ['sleep', 900, asleep({ bodyRy: 6.8 })],
 
   ['happy', 200, awake({ eyes: 'happy', earsUp: true, bob: -1 })],
   ['happy', 200, awake({ eyes: 'happy', earsUp: true })],
