@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Criceto virtuale",
-  "version": "2.0",
-  "description": "Un criceto in pixel art che insegue il cursore su ogni pagina: accarezzalo, guardalo dormire sul puntatore, scegli il colore.",
+  "version": "2.1",
+  "description": "Criceti in pixel art che inseguono il cursore su ogni pagina: accarezzali, dagli un nome, guardali dormire sul puntatore.",
   "permissions": ["storage"],
   "content_scripts": [
     {

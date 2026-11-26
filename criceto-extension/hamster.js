@@ -1,4 +1,5 @@
-// Criceto virtuale: pixel art su ogni pagina, insegue il cursore.
+// Criceto virtuale: pixel art su ogni pagina. Ogni criceto insegue il cursore,
+// si fa accarezzare, si addormenta e ha un nome.
 // Nessuna immagine esterna e nessuna rete: gli sprite sono disegnati su canvas
 // a partire dai dati di sprites.js (generati da tools/build-sprites.mjs).
 (() => {
@@ -17,6 +18,10 @@
   const SLEEP_SPEED = 90;    // velocità mentre va a dormire sul cursore
   const SLEEP_AFTER = 10000; // ms di quiete prima di addormentarsi
   const HAPPY_MS = 900;      // durata dell'animazione dopo una carezza
+  const TAG_MS = 2500;       // ms di targhetta dopo un click
+  const SPACING = 64;        // px extra tra un criceto e l'altro vicino al cursore
+  const MAX_PETS = 8;        // oltre questo numero non se ne aggiungono
+  const NAMES = ['Luna', 'Siria', 'Andrea', 'Coto', 'Luffy', 'Pixy'];
   const STORAGE_KEY = 'criceto.colore';
 
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -25,18 +30,21 @@
   const CSS = `
     .pet{position:fixed;top:0;left:0;width:${SIZE}px;height:${SIZE}px;pointer-events:auto;
       cursor:pointer;user-select:none;-webkit-user-select:none;will-change:transform}
-    .flip,.hop{width:100%;height:100%}
-    .hop{transform-origin:50% 100%}
+    .hop{width:100%;height:100%;transform-origin:50% 100%}
     canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
     .hop.jump{animation:jump .6s ease-out}
     .zzz{position:absolute;left:38px;top:-4px;font:700 14px/1 system-ui,sans-serif;color:#7c8cf8;
       text-shadow:0 0 3px #fff;opacity:0;pointer-events:none;transition:opacity .25s}
     .zzz.on{opacity:1;animation:zzz 2.4s ease-out infinite}
+    .tag{position:absolute;left:50%;bottom:-15px;transform:translateX(-50%);padding:1px 8px;
+      border-radius:999px;background:#111;color:#fff;font:600 11px/1.5 system-ui,sans-serif;
+      white-space:nowrap;opacity:0;transition:opacity .15s;pointer-events:none}
+    .pet.show-tag .tag{opacity:1}
     .heart{position:absolute;top:2px;font:16px/1 system-ui,sans-serif;color:#ff5c85;pointer-events:none;
       animation:heart 1s ease-out both}
     .menu{position:fixed;z-index:2147483647;pointer-events:auto;display:none;flex-direction:column;gap:2px;
       padding:4px;border-radius:10px;background:rgba(28,32,42,.97);box-shadow:0 8px 24px rgba(0,0,0,.4);
-      font:500 12px/1.2 system-ui,sans-serif;color:#f2f4f8;min-width:158px}
+      font:500 12px/1.2 system-ui,sans-serif;color:#f2f4f8;min-width:172px}
     .menu.on{display:flex}
     .menu .item{all:unset;display:block;padding:6px 8px;border-radius:6px;cursor:pointer;white-space:nowrap}
     .menu .item:hover{background:rgba(255,255,255,.12)}
@@ -60,24 +68,11 @@
     if (parent) parent.appendChild(d);
     return d;
   };
-
   const rgb = (hex) => [
     parseInt(hex.slice(1, 3), 16),
     parseInt(hex.slice(3, 5), 16),
     parseInt(hex.slice(5, 7), 16),
   ];
-
-  // ---------- Costruzione del criceto ----------
-  const pet = div('pet');
-  const flip = div('flip', pet);
-  const hop = div('hop', flip);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = SIZE;
-  hop.appendChild(canvas);
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-  const zzz = div('zzz', pet);
-  zzz.textContent = 'Z z';
 
   // ---------- Montaggio nella pagina (Shadow DOM: la pagina non lo altera) ----------
   const host = document.createElement('div');
@@ -95,8 +90,7 @@
     st.textContent = CSS;
     root.appendChild(st);
   }
-  const menu = div('menu', root);        // menu contestuale (fuori dal pet: usa position:fixed)
-  root.appendChild(pet);
+  const menu = div('menu', root);        // menu condiviso, agisce sul criceto che lo apre
   document.documentElement.appendChild(host);
 
   // ---------- Sprite: i frame sono indici di palette, il colore arriva dalla colorazione ----------
@@ -152,79 +146,143 @@
     },
   };
 
-  let drawn = '';
   function setPalette(index, save) {
     const n = SPRITES.palettes.length;
     palIdx = ((index % n) + n) % n;
-    drawn = '';                          // forza il ridisegno
+    for (const p of pets) p.drawn = '';   // forza il ridisegno di tutti
     if (save) store.set(STORAGE_KEY, palIdx);
   }
   store.get(STORAGE_KEY, (v) => { if (typeof v === 'number') setPalette(v, false); });
 
-  // ---------- Comportamento ----------
-  let x = innerWidth - 100, y = innerHeight - 50;  // centro del criceto
-  let tx = x, ty = y;                              // posizione del cursore
-  let facing = 1;                                  // 1 = destra, -1 = sinistra
-  let state = 'idle', frame = 0, frameAt = 0;      // stato dell'animazione
-  let happyUntil = 0, asleep = false, hidden = false;
-  let sleepTimer = 0, last = 0, raf = 0, menuOpen = false;
+  // ---------- Stato globale ----------
+  const pets = [];
+  let tx = innerWidth - 120, ty = innerHeight - 80;   // posizione del cursore
+  let sleepTimer = 0, hidden = false, menuPet = null, menuOpen = false, last = 0, raf = 0;
 
-  const renderPos = () => {
-    pet.style.transform =
-      `translate3d(${(x - SIZE / 2).toFixed(1)}px,${(y - SIZE / 2).toFixed(1)}px,0)`;
-  };
+  // ---------- Un criceto ----------
+  function createPet(name) {
+    const el = div('pet');
+    const hop = div('hop', el);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SIZE;
+    hop.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const zzz = div('zzz', el);
+    zzz.textContent = 'Z z';
+    const tag = div('tag', el);
+    tag.textContent = name;
+    root.appendChild(el);
 
-  function paint(name, index) {
-    const key = palIdx + '|' + facing + '|' + name + '|' + index; // il verso entra nella chiave
-    if (key === drawn) return;
-    drawn = key;
+    const slot = pets.length;
+    const pet = {
+      name, el, hop, canvas, ctx, zzz, tag, slot,
+      x: innerWidth - 100 - slot * 44,
+      y: innerHeight - 60 - (slot % 2) * 46,
+      facing: 1, state: 'idle', frame: 0, frameAt: 0,
+      happyUntil: 0, asleep: false, drawn: '', hover: false, tagUntil: 0,
+    };
+    if (pet.x < SIZE) pet.x = SIZE;
+    if (pet.y < SIZE) pet.y = SIZE;
+    renderPos(pet);
+
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      petting(pet);
+    });
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openMenu(pet, e.clientX, e.clientY);
+    });
+    el.addEventListener('mouseenter', () => { pet.hover = true; });
+    el.addEventListener('mouseleave', () => { pet.hover = false; });
+
+    pets.push(pet);
+    return pet;
+  }
+
+  function nextName() {
+    const used = new Set(pets.map((p) => p.name));
+    return NAMES.find((n) => !used.has(n)) || 'Criceto ' + (pets.length + 1);
+  }
+
+  function spawn(name) {
+    if (pets.length >= MAX_PETS) return null;
+    const pet = createPet(name || nextName());
+    armSleep();
+    return pet;
+  }
+
+  // ---------- Disegno ----------
+  function renderPos(pet) {
+    pet.el.style.transform =
+      `translate3d(${(pet.x - SIZE / 2).toFixed(1)}px,${(pet.y - SIZE / 2).toFixed(1)}px,0)`;
+  }
+
+  function paint(pet, state, index) {
+    const key = palIdx + '|' + pet.facing + '|' + state + '|' + index;
+    if (key === pet.drawn) return;
+    pet.drawn = key;
+    const ctx = pet.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, SIZE, SIZE);
-    if (facing < 0) ctx.setTransform(-1, 0, 0, 1, SIZE, 0);
-    ctx.drawImage(bitmap(name, index), 0, 0, SIZE, SIZE);
+    // il verso è dato dal canvas: il muso guarda sempre il cursore
+    if (pet.facing < 0) ctx.setTransform(-1, 0, 0, 1, SIZE, 0);
+    ctx.drawImage(bitmap(state, index), 0, 0, SIZE, SIZE);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
-  function animate(now, moving, speed) {
-    const wanted = now < happyUntil ? 'happy'
-      : asleep ? 'sleep'
+  function animate(pet, now, moving, speed) {
+    const wanted = now < pet.happyUntil ? 'happy'
+      : pet.asleep ? 'sleep'
         : moving ? (speed > RUN_SPEED ? 'run' : 'walk')
           : 'idle';
-    if (wanted !== state) { state = wanted; frame = 0; frameAt = now; }
-    const frames = SPRITES.frames[state];
-    if (!reduceMotion && now - frameAt >= frames[frame % frames.length].ms) {
-      frameAt = now;
-      frame = (frame + 1) % frames.length;
+    if (wanted !== pet.state) {
+      pet.state = wanted;
+      pet.frame = 0;
+      pet.frameAt = now;
     }
-    paint(state, reduceMotion ? 0 : frame);
-    zzz.classList.toggle('on', asleep && now >= happyUntil);
+    const frames = SPRITES.frames[pet.state];
+    if (!reduceMotion && now - pet.frameAt >= frames[pet.frame % frames.length].ms) {
+      pet.frameAt = now;
+      pet.frame = (pet.frame + 1) % frames.length;
+    }
+    paint(pet, pet.state, reduceMotion ? 0 : pet.frame);
+    pet.zzz.classList.toggle('on', pet.asleep && now >= pet.happyUntil);
+    pet.el.classList.toggle('show-tag', pet.hover || now < pet.tagUntil);
   }
 
-  // Il ciclo gira sempre, ma ridisegna solo al cambio di frame: costo minimo.
-  function loop(now) {
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-    last = now;
-    if (document.hidden) { raf = requestAnimationFrame(loop); return; }
-
-    const dx = tx - x, dy = ty - y;
+  function step(pet, now, dt) {
+    const dx = tx - pet.x, dy = ty - pet.y;
     const dist = Math.hypot(dx, dy) || 0.001;
-    const gap = dist - (asleep ? 4 : STOP_DISTANCE);   // dormendo si acciambella sul cursore
+    const ring = pet.slot * SPACING;                     // ognuno ha il suo posto attorno al cursore
+    const gap = dist - (pet.asleep ? 6 + ring : STOP_DISTANCE + ring);
     let moving = false, speed = 0;
 
     if (gap > 1) {
-      speed = asleep ? SLEEP_SPEED : Math.min(MAX_SPEED, 20 + gap * 4);  // rallenta avvicinandosi
-      const step = Math.min(speed * dt, gap);
-      x += (dx / dist) * step;
-      y += (dy / dist) * step;
-      if (Math.abs(dx) > 3) {
-        const f = dx > 0 ? 1 : -1;
-        if (f !== facing) { facing = f; flip.style.transform = f > 0 ? '' : 'scaleX(-1)'; }
-      }
+      speed = pet.asleep ? SLEEP_SPEED : Math.min(MAX_SPEED, 20 + gap * 4);
+      const s = Math.min(speed * dt, gap);
+      pet.x += (dx / dist) * s;
+      pet.y += (dy / dist) * s;
       moving = true;
-      renderPos();
+      renderPos(pet);
     }
 
-    animate(now, moving, speed);
+    // il muso segue sempre il cursore, anche da fermo o acciambellato
+    if (!pet.asleep && Math.abs(dx) > 6) {
+      const f = dx > 0 ? 1 : -1;
+      if (f !== pet.facing) pet.facing = f;
+    }
+
+    animate(pet, now, moving, speed);
+  }
+
+  // Il ciclo gira sempre, ma ogni criceto ridisegna solo al cambio di frame.
+  function loop(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (!document.hidden) for (const pet of pets) step(pet, now, dt);
     raf = requestAnimationFrame(loop);
   }
 
@@ -235,25 +293,30 @@
   function armSleep() {
     clearTimeout(sleepTimer);
     sleepTimer = setTimeout(() => {
-      if (!asleep && !hidden && !menuOpen) { asleep = true; startLoop(); }
+      if (hidden || menuOpen) return;
+      for (const pet of pets) if (!pet.asleep) pet.asleep = true;
+      startLoop();
     }, SLEEP_AFTER);
   }
 
-  function wake() {
-    asleep = false;
-    armSleep();
+  function wakeAll() {
+    for (const pet of pets) {
+      pet.asleep = false;
+      pet.happyUntil = 0;
+    }
     startLoop();
   }
 
   // ---------- Carezza: cuori + saltello ----------
-  function petting() {
-    asleep = false;
-    happyUntil = performance.now() + HAPPY_MS;
-    hop.classList.remove('jump');
-    void hop.offsetWidth;                 // riavvia l'animazione anche con click ravvicinati
-    hop.classList.add('jump');
+  function petting(pet) {
+    pet.asleep = false;
+    pet.happyUntil = performance.now() + HAPPY_MS;
+    pet.tagUntil = performance.now() + TAG_MS;     // la targhetta resta un po' col nome
+    pet.hop.classList.remove('jump');
+    void pet.hop.offsetWidth;                      // riavvia l'animazione anche con click ravvicinati
+    pet.hop.classList.add('jump');
     for (let i = 0; i < 3; i++) {
-      const h = div('heart', pet);
+      const h = div('heart', pet.el);
       h.textContent = '\u2665';
       h.style.left = 20 + Math.random() * 24 + 'px';
       h.style.setProperty('--dx', Math.random() * 30 - 15 + 'px');
@@ -264,18 +327,19 @@
     startLoop();
   }
 
-  hop.addEventListener('animationend', (e) => {
-    if (e.animationName === 'jump') hop.classList.remove('jump');
+  // rimuove l'animazione di salto quando finisce
+  root.addEventListener('animationend', (e) => {
+    if (e.animationName === 'jump') e.target.classList.remove('jump');
   });
-  pet.addEventListener('click', petting);
 
   // ---------- Menu contestuale ----------
   const closeMenu = () => {
     menuOpen = false;
+    menuPet = null;
     menu.classList.remove('on');
   };
 
-  function openMenu(cx, cy) {
+  function openMenu(pet, cx, cy) {
     menu.textContent = '';
     const item = (label, action) => {
       const b = document.createElement('button');
@@ -284,16 +348,35 @@
       b.textContent = label;
       b.addEventListener('click', (e) => {
         e.stopPropagation();
+        const target = menuPet;
         closeMenu();
-        action();
+        action(target);
       });
       menu.appendChild(b);
     };
 
-    item('Accarezza', petting);
-    item(asleep ? 'Sveglia' : 'Dormi qui', () => (asleep ? wake() : (asleep = true, startLoop())));
+    menuPet = pet;
+    item('Accarezza', (p) => p && petting(p));
+    item(pet.asleep ? 'Sveglia' : 'Dormi qui', (p) => {
+      if (!p) return;
+      if (p.asleep) wakeAll(); else p.asleep = true;
+      startLoop();
+    });
+    item('Rinomina…', (p) => {
+      if (!p) return;
+      let name = null;
+      try { name = prompt('Nome del criceto', p.name); } catch (_) { name = null; }
+      if (name && name.trim()) {
+        p.name = name.trim().slice(0, 24);
+        p.tag.textContent = p.name;
+        p.tagUntil = performance.now() + TAG_MS;
+      }
+    });
+    item(pets.length < MAX_PETS ? 'Nuovo criceto' : 'Massimo raggiunto', () => {
+      if (pets.length < MAX_PETS) spawn();
+    });
     item('Colore: ' + palette().label, () => setPalette(palIdx + 1, true));
-    item('Nascondi  (Alt+Maiusc+H)', () => setHidden(true));
+    item('Nascondi tutti  (Alt+Maiusc+H)', () => setHidden(true));
 
     menu.classList.add('on');
     const w = menu.offsetWidth, h = menu.offsetHeight;
@@ -302,11 +385,6 @@
     menuOpen = true;
   }
 
-  pet.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openMenu(e.clientX, e.clientY);
-  });
   // click fuori dal criceto: chiude il menu (il retarget dello Shadow DOM dà host come target)
   addEventListener('pointerdown', (e) => {
     if (menuOpen && e.target !== host) closeMenu();
@@ -318,19 +396,17 @@
     const moved = Math.hypot(e.clientX - tx, e.clientY - ty);
     tx = e.clientX;
     ty = e.clientY;
-    if (asleep) {
-      if (moved > 4) wake();             // si sveglia se il cursore si muove davvero
-      return;
+    if (moved > 4) {
+      if (pets.some((p) => p.asleep)) wakeAll();
+      armSleep();                        // ogni movimento rimanda il sonno
     }
-    armSleep();                          // ogni movimento rimanda il sonno
     startLoop();
-    if (!raf && Math.abs(tx - x) > 3) facing = tx > x ? 1 : -1;
   }, { passive: true, capture: true });
 
   // ---------- Nascondi / mostra ----------
   function setHidden(value) {
     hidden = value;
-    pet.style.display = hidden ? 'none' : '';
+    for (const pet of pets) pet.el.style.display = hidden ? 'none' : '';
     if (hidden) {
       closeMenu();
       clearTimeout(sleepTimer);
@@ -341,17 +417,27 @@
   }
 
   addEventListener('keydown', (e) => {
-    if (!(e.altKey && e.shiftKey && e.code === 'KeyH')) return;
-    setHidden(!hidden);
+    if (!e.altKey || !e.shiftKey) return;
+    if (e.code === 'KeyH') {
+      e.preventDefault();
+      setHidden(!hidden);
+    } else if (e.code === 'KeyN') {
+      e.preventDefault();
+      const pet = spawn();
+      if (pet) pet.tagUntil = performance.now() + TAG_MS;   // mostra subito il nome
+      startLoop();
+    }
   }, true);
 
   addEventListener('resize', () => {
-    x = Math.min(x, innerWidth - SIZE / 2);
-    y = Math.min(y, innerHeight - SIZE / 2);
-    renderPos();
+    for (const pet of pets) {
+      pet.x = Math.min(Math.max(pet.x, SIZE / 2), innerWidth - SIZE / 2);
+      pet.y = Math.min(Math.max(pet.y, SIZE / 2), innerHeight - SIZE / 2);
+      renderPos(pet);
+    }
   });
 
-  renderPos();
+  spawn(NAMES[0]);
   armSleep();
   startLoop();
 })();

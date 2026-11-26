@@ -10,7 +10,10 @@ Disponibile come **estensione per Chrome / Firefox**.
 * Animazioni pixel art: riposo (respira e sbatte le palpebre), camminata, corsa
 * Dopo 10 secondi di quiete **si addormenta sul cursore**: si acciambella sul puntatore con le `Z`
 * **Click** sul criceto: salta e fa uscire dei cuoricini (carezza)
-* **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Colore*, *Nascondi*
+* **Targhetta col nome**: passando il mouse sopra o cliccando compare una targhetta nera con il nome in bianco
+* **Più criceti**: `Alt` + `Maiusc` + `N` ne fa comparire un altro (fino a `MAX_PETS`), ognuno prende il primo nome libero della lista `NAMES`
+* Il muso si gira sempre verso il cursore, a destra e a sinistra (lo sprite viene specchiato)
+* **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Rinomina…*, *Nuovo criceto*, *Colore*, *Nascondi tutti*
 * **6 colorazioni** (dorato, bianco, nero, grigio, cannella, menta); la scelta è salvata e sopravvive al riavvio
 * `Alt` + `Maiusc` + `H` per nasconderlo o mostrarlo
 * Leggero: nessuna richiesta di rete, nessun dato raccolto, il canvas si ridisegna solo al cambio di frame
@@ -57,6 +60,10 @@ In cima a `hamster.js` ci sono le impostazioni:
 | `RUN_SPEED` | Oltre questa velocità corre invece di camminare | `200` |
 | `SLEEP_SPEED` | Velocità con cui raggiunge il cursore per dormirci | `90` |
 | `SLEEP_AFTER` | Millisecondi di quiete prima di addormentarsi | `10000` |
+| `NAMES` | Nomi dei nuovi criceti, in ordine | `Luna, Siria, Andrea, Coto, Luffy, Pixy` |
+| `MAX_PETS` | Numero massimo di criceti sulla pagina | `8` |
+| `SPACING` | Distanza in px tra i criceti quando si avvicinano al cursore | `64` |
+| `TAG_MS` | Per quanto resta visibile la targhetta dopo un click | `2500` |
 
 ## Come sono nati gli sprite
 
@@ -82,7 +89,9 @@ Il flusso con cui sono nati:
 
 ## Sprite
 
-I frame sono griglie **32×32** in pixel art. Ogni frame salva degli *indici di palette*
+I frame sono griglie **32×32** in pixel art, disegnate rivolte a **destra**: quando il
+cursore è a sinistra il canvas viene specchiato, così il muso guarda sempre il puntatore.
+Ogni frame salva degli *indici di palette*
 (`.` = trasparente, `1` pelo, `2` pelo scuro, `3` pelo chiaro, `4` rosa, `5` occhio,
 `6` riflesso, `7` contorno, `8` guance), quindi **una sola animazione vale per tutte le
 colorazioni**: `hamster.js` colora i pixel a runtime con la palette scelta.

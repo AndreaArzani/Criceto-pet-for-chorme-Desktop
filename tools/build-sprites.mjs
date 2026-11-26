@@ -95,8 +95,6 @@ function awake(o = {}) {
 
   ellipse(g, 21, 15.5 + bob, 7.5, 7, '1'); // testa che sporge verso il muso
 
-  ellipse(g, 13, 8.5 + bob - up, 2.3, 2.3, '2'); // orecchio piccolo
-  ellipse(g, 13, 8.5 + bob - up, 1, 1, '3');
   ellipse(g, 20, 7.5 + bob - up, 3, 3, '2'); // orecchio grande rosa
   ellipse(g, 20, 7.5 + bob - up, 1.7, 1.7, '4');
 
@@ -142,10 +140,7 @@ function asleep(o = {}) {
   ellipse(g, 10, 20 + bob, 4.5, 4.5, '2'); // ombra sul groppone
   ellipse(g, 18, 25.5 + bob, 6, 2.6, '3'); // pancia appoggiata
   ellipse(g, 21, 19.5 + bob, 6.5, 5.5, '1'); // testa appoggiata
-  ellipse(g, 13, 16.5 + bob, 2.2, 2.2, '2'); // orecchio piccolo, abbassato
-  ellipse(g, 13, 16.5 + bob, 1, 1, '3');
-  ellipse(g, 20, 14.5 + bob, 2.6, 2.6, '2'); // orecchio grande, abbassato
-  ellipse(g, 20, 14.5 + bob, 1.4, 1.4, '4');
+  ellipse(g, 20, 14.5 + bob, 2.6, 2.6, '2'); // orecchio abbassato, senza rosa sul dorso
   ellipse(g, 26, 21.5 + bob, 3, 2.4, '3'); // muso
   set(g, 29, 20 + bob, '4');
   set(g, 28, 22 + bob, '4');
