@@ -24,6 +24,11 @@
   const WANDER_RADIUS = 26;  // di quanto si sposta a zonzo quando il cursore è fermo
   const WANDER_SPEED = 52;   // velocità del vagabondaggio (px al secondo)
   const WANDER_PAUSE = [1100, 3200]; // pausa tra uno spostamento e l'altro (ms)
+  const FLING_GRAVITY = 2200;  // gravità del criceto lanciato (px/s²)
+  const FLING_FRICTION = 0.55; // attrito orizzontale del volo (per secondo)
+  const BALL_RADIUS = 7;       // raggio della pallina (px)
+  const BALL_GRAVITY = 1500;   // gravità della pallina (px/s²)
+  const BALL_LIFE = 30000;     // ms di vita della pallina
   const NAMES = ['Luna', 'Siria', 'Andrea', 'Coto', 'Luffy', 'Pixy'];
   const STORAGE_KEY = 'criceto.stato';    // criceti salvati: nome, colore, posizione
   const LEGACY_KEY = 'criceto.colore';    // vecchia preferenza singola (migrazione)
@@ -62,7 +67,11 @@
     @keyframes heart{0%{opacity:0;transform:translate(0,0) scale(.5)}20%{opacity:1}
       100%{opacity:0;transform:translate(var(--dx),-40px) scale(1.2)}}
 
-    @media print{.pet,.menu{display:none}}
+    .ball{position:fixed;top:0;left:0;width:14px;height:14px;pointer-events:none;will-change:transform}
+    .ball canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+    .pet.grabbed .hop{transform:scale(1.07);filter:drop-shadow(0 4px 4px rgba(0,0,0,.25))}
+
+    @media print{.pet,.menu,.ball{display:none}}
     @media (prefers-reduced-motion:reduce){.hop.jump,.zzz.on,.heart{animation:none!important}}
   `;
 
@@ -98,6 +107,96 @@
   }
   const menu = div('menu', root);        // menu condiviso, agisce sul criceto che lo apre
   document.documentElement.appendChild(host);
+
+  // ---------- Pallina: fisica semplice, il criceto la rincorre quando si ferma ----------
+  const BALL_PX = ['..111..', '.11111.', '1112211', '1112211', '1112211', '.11111.', '..111..'];
+  const BALL_COLORS = { 1: '#e9eef7', 2: '#aab4c6' };
+  let ball = null;
+
+  function ballSprite() {
+    const c = document.createElement('canvas');
+    c.width = BALL_PX[0].length;
+    c.height = BALL_PX.length;
+    const g = c.getContext('2d');
+    const img = g.createImageData(c.width, c.height);
+    BALL_PX.forEach((row, y) => [...row].forEach((ch, x) => {
+      const hex = BALL_COLORS[ch];
+      if (!hex) return;
+      const [r, gg, b] = rgb(hex);
+      const o = (y * c.width + x) * 4;
+      img.data[o] = r; img.data[o + 1] = gg; img.data[o + 2] = b; img.data[o + 3] = 255;
+    }));
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  const renderBall = () => {
+    ball.el.style.transform =
+      `translate3d(${(ball.x - BALL_RADIUS).toFixed(1)}px,${(ball.y - BALL_RADIUS).toFixed(1)}px,0)`;
+  };
+
+  function removeBall() {
+    if (!ball) return;
+    ball.el.remove();
+    ball = null;
+  }
+
+  function throwBall() {
+    removeBall();
+    wakeAll();
+    const el = div('ball', root);
+    el.appendChild(ballSprite());
+    ball = {
+      el,
+      x: clamp(tx, 40, innerWidth - 40),
+      y: 70,
+      vx: (Math.random() * 2 - 1) * 170,
+      vy: 40,
+      rest: false,
+      kicks: 0,
+      born: performance.now(),
+      expireAt: 0,
+      chaser: null,
+    };
+    renderBall();
+    startLoop();
+  }
+
+  function stepBall(now, dt) {
+    if (!ball) return;
+    const b = ball;
+    b.vy += BALL_GRAVITY * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+
+    const floor = innerHeight - 10;
+    if (b.y > floor) {
+      b.y = floor;
+      b.vy = -b.vy * 0.55;
+      b.vx *= 0.86;
+      if (Math.abs(b.vy) < 70) b.vy = 0;
+    }
+    if (b.x < 12) { b.x = 12; b.vx = Math.abs(b.vx) * 0.6; }
+    if (b.x > innerWidth - 12) { b.x = innerWidth - 12; b.vx = -Math.abs(b.vx) * 0.6; }
+    if (!b.vy) b.vx *= Math.pow(0.45, dt);            // rotolamento
+    b.rest = !b.vy && Math.abs(b.vx) < 26;
+
+    renderBall();
+    if (now > (b.expireAt || b.born + BALL_LIFE)) removeBall();
+  }
+
+  /** La palla la rincorre un criceto solo, il più vicino, e solo quando è ferma. */
+  function updateBallChaser() {
+    if (!ball) return;
+    if (!ball.rest) { ball.chaser = null; return; }
+    let best = null, bestD = Infinity;
+    for (const pet of pets) {
+      if (pet.asleep || pet.dragging || pet.fly) continue;
+      const d = Math.hypot(ball.x - pet.x, ball.y - pet.y);
+      if (d < bestD) { bestD = d; best = pet; }
+    }
+    ball.chaser = best;
+  }
 
   // ---------- Sprite: i frame sono indici di palette, il colore arriva dalla colorazione ----------
   let defaultPal = 0;                 // colorazione del primo criceto (persistita)
@@ -187,6 +286,7 @@
       facing: 1, state: 'idle', frame: 0, frameAt: 0,
       happyUntil: 0, asleep: false, drawn: '', hover: false, tagUntil: 0,
       wanderTo: null, nextWander: 0, moving: false,
+      dragging: false, dragMoved: 0, fly: null, vx: 0, vy: 0,
     };
     if (pet.x < SIZE) pet.x = SIZE;
     if (pet.y < SIZE) pet.y = SIZE;
@@ -194,6 +294,7 @@
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (pet.dragMoved > 6) { pet.dragMoved = 0; return; }   // era un trascinamento
       petting(pet);
     });
     el.addEventListener('contextmenu', (e) => {
@@ -203,6 +304,69 @@
     });
     el.addEventListener('mouseenter', () => { pet.hover = true; });
     el.addEventListener('mouseleave', () => { pet.hover = false; });
+
+    // ---------- Trascinamento: segue il puntatore, al rilascio vola con inerzia ----------
+    let dragId = null, lastX = 0, lastY = 0, lastT = 0;
+
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      dragId = e.pointerId;
+      pet.dragging = true;
+      pet.dragMoved = 0;
+      pet.fly = null;
+      pet.asleep = false;
+      pet.wanderTo = null;
+      clearTimeout(sleepTimer);
+      pet.dx = e.clientX - pet.x;
+      pet.dy = e.clientY - pet.y;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      lastT = performance.now();
+      pet.vx = 0;
+      pet.vy = 0;
+      el.classList.add('grabbed');
+      pet.tagUntil = performance.now() + TAG_MS;
+      try { el.setPointerCapture(dragId); } catch (_) { /* puntatore sintetico */ }
+      e.preventDefault();
+      startLoop();
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (!pet.dragging || e.pointerId !== dragId) return;
+      const now = performance.now();
+      const dtm = Math.max(1, now - lastT) / 1000;
+      pet.dragMoved += Math.hypot(e.clientX - lastX, e.clientY - lastY);
+      pet.x = clamp(e.clientX - pet.dx, SIZE / 2, innerWidth - SIZE / 2);
+      pet.y = clamp(e.clientY - pet.dy, SIZE / 2, innerHeight - SIZE / 2);
+      pet.vx = ((e.clientX - lastX) / dtm) * 0.6 + pet.vx * 0.4;
+      pet.vy = ((e.clientY - lastY) / dtm) * 0.6 + pet.vy * 0.4;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      lastT = now;
+      renderPos(pet);
+    });
+
+    const endDrag = () => {
+      if (!pet.dragging) return;
+      pet.dragging = false;
+      el.classList.remove('grabbed');
+      try { el.releasePointerCapture(dragId); } catch (_) { /* niente */ }
+      const speed = Math.hypot(pet.vx, pet.vy);
+      if (speed > 140) {                                   // lancio con la velocità residua
+        pet.fly = {
+          vx: clamp(pet.vx, -1700, 1700),
+          vy: clamp(pet.vy, -1700, 1700),
+          grounded: false,
+        };
+      }
+      pet.tagUntil = performance.now() + TAG_MS;
+      armSleep();
+      queueSave();
+    };
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+    window.addEventListener('pointerup', endDrag);       // se la cattura non regge
+    window.addEventListener('pointercancel', endDrag);
 
     pets.push(pet);
     return pet;
@@ -304,15 +468,57 @@
     }
     paint(pet, pet.state, reduceMotion ? 0 : pet.frame);
     pet.zzz.classList.toggle('on', pet.asleep && now >= pet.happyUntil);
-    pet.el.classList.toggle('show-tag', pet.hover || now < pet.tagUntil);
+    pet.el.classList.toggle('show-tag', pet.hover || pet.dragging || now < pet.tagUntil);
+  }
+
+  /** Volo dopo il lancio: gravità, rimbalzo sui bordi, attrito, poi torna normale. */
+  function flyStep(pet, now, dt) {
+    const f = pet.fly;
+    f.vy += FLING_GRAVITY * dt;
+    pet.x += f.vx * dt;
+    pet.y += f.vy * dt;
+
+    const half = SIZE / 2;
+    if (pet.x < half) { pet.x = half; f.vx = Math.abs(f.vx) * 0.5; }
+    if (pet.x > innerWidth - half) { pet.x = innerWidth - half; f.vx = -Math.abs(f.vx) * 0.5; }
+    if (pet.y < half) { pet.y = half; f.vy = Math.abs(f.vy) * 0.45; }
+    if (pet.y > innerHeight - half) {
+      pet.y = innerHeight - half;
+      f.vy = -Math.abs(f.vy) * 0.42;
+      f.vx *= 0.7;
+      if (Math.abs(f.vy) < 90) { f.vy = 0; f.grounded = true; }
+    }
+    f.vx *= Math.pow(FLING_FRICTION, dt);
+    pet.facing = f.vx >= 0 ? 1 : -1;
+    renderPos(pet);
+    animate(pet, now, true, 0);
+
+    if (f.grounded && Math.abs(f.vx) < 20) {
+      pet.fly = null;
+      pet.nextWander = now + 500;
+      queueSave();
+    }
   }
 
   function step(pet, now, dt) {
+    if (pet.dragging) {                                  // in mano all'utente
+      pet.moving = false;
+      animate(pet, now, false, 0);
+      return;
+    }
+    if (pet.fly) { flyStep(pet, now, dt); return; }
+
     const ring = pet.slot * SPACING;                     // ognuno ha il suo posto attorno al cursore
+    const chasing = !!ball && ball.chaser === pet && !pet.asleep;
     let goalX = tx, goalY = ty;
     let stop = STOP_DISTANCE + ring;
 
-    if (pet.asleep) {
+    if (chasing) {                                       // rincorre la pallina ferma
+      pet.wanderTo = null;
+      goalX = ball.x;
+      goalY = ball.y;
+      stop = BALL_RADIUS + 9;
+    } else if (pet.asleep) {
       stop = 6 + ring;                                   // si acciambella sul cursore
     } else {
       const distCursor = Math.hypot(tx - pet.x, ty - pet.y);
@@ -367,6 +573,21 @@
       if (Math.abs(faceDx) > 6) pet.facing = faceDx > 0 ? 1 : -1;
     }
 
+    // arrivato sulla pallina: la calcia e si rallegra
+    if (chasing && ball && ball.rest && now > (ball.kickAt || 0)) {
+      const d = Math.hypot(ball.x - pet.x, ball.y - pet.y);
+      if (d < 26) {
+        const dir = Math.sign(pet.x - ball.x) || 1;
+        ball.vx = dir * (140 + Math.random() * 130);
+        ball.vy = -220 - Math.random() * 140;
+        ball.rest = false;
+        ball.kickAt = now + 400;
+        ball.kicks += 1;
+        pet.happyUntil = now + HAPPY_MS;
+        if (ball.kicks >= 6) ball.expireAt = now + 5000;   // dopo un po' sparisce
+      }
+    }
+
     if (pet.moving && !moving) queueSave();     // si è fermato: la posizione va salvata
     pet.moving = moving;
 
@@ -377,7 +598,11 @@
   function loop(now) {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
-    if (!document.hidden) for (const pet of pets) step(pet, now, dt);
+    if (!document.hidden) {
+      stepBall(now, dt);
+      updateBallChaser();
+      for (const pet of pets) step(pet, now, dt);
+    }
     raf = requestAnimationFrame(loop);
   }
 
@@ -474,6 +699,7 @@
     item(pets.length < MAX_PETS ? 'Nuovo criceto' : 'Massimo raggiunto', () => {
       if (pets.length < MAX_PETS) spawn();
     });
+    item(ball ? 'Lancia un\'altra palla' : 'Lancia la palla', () => throwBall());
     item('Colore: ' + SPRITES.palettes[pet.pal].label, (p) => {
       if (p) setPalette(p, p.pal + 1);       // cambia solo questo criceto
     });

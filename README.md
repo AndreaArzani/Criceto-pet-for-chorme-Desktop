@@ -14,8 +14,10 @@ Disponibile come **estensione per Chrome / Firefox**.
 * **Più criceti**: `Alt` + `Maiusc` + `N` ne fa comparire un altro (fino a `MAX_PETS`), ognuno prende il primo nome libero della lista `NAMES`
 * Il muso si gira sempre verso il cursore, a destra e a sinistra (lo sprite viene specchiato)
 * Quando il cursore è fermo si sposta di poco attorno al suo posto, senza allontanarsi (vagabondaggio)
-* **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Rinomina…*, *Nuovo criceto*, *Colore*, *Nascondi tutti*
-* **6 colorazioni** (dorato, bianco, nero, grigio, cannella, menta): **ogni criceto ha la sua**, i nuovi prendono la prima libera e si cambia dal menu del singolo criceto; la scelta del primo è salvata e sopravvive al riavvio
+* **Trascinalo**: tienilo premuto e portalo dove vuoi; se lo lasci mentre lo muovi vola con l'inerzia, rimbalza sui bordi della finestra e si ferma
+* **Pallina**: dal menu *Lancia la palla* compare una pallina che cade e rimbalza; quando si ferma il criceto più vicino la rincorre, la calcia e si rallegra (dopo qualche calcio sparisce da sola)
+* **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Rinomina…*, *Nuovo criceto*, *Lancia la palla*, *Colore*, *Nascondi tutti*
+* **6 colorazioni** (dorato, bianco, nero, grigio, cannella, menta): **ogni criceto ha la sua**, i nuovi prendono la prima libera e si cambia dal menu del singolo criceto
 * `Alt` + `Maiusc` + `H` per nasconderlo o mostrarlo
 * **Persistente**: nome, colore e posizione di ogni criceto sopravvivono al reload della pagina (e al riavvio del browser)
 * Leggero: nessuna richiesta di rete, nessun dato raccolto, il canvas si ridisegna solo al cambio di frame
@@ -68,6 +70,11 @@ In cima a `hamster.js` ci sono le impostazioni:
 | `TAG_MS` | Per quanto resta visibile la targhetta dopo un click | `2500` |
 | `WANDER_RADIUS` | Di quanto si allontana vagabondando col cursore fermo (px) | `26` |
 | `WANDER_SPEED` | Velocità del vagabondaggio (px al secondo) | `52` |
+| `FLING_GRAVITY` | Gravità che tira giù il criceto lanciato (px/s²) | `2200` |
+| `FLING_FRICTION` | Attrito orizzontale del volo (frazione al secondo) | `0.55` |
+| `BALL_RADIUS` | Raggio della pallina (px) | `7` |
+| `BALL_GRAVITY` | Gravità della pallina (px/s²) | `1500` |
+| `BALL_LIFE` | Per quanti ms la pallina resta in giro | `30000` |
 
 ## Come sono nati gli sprite
 
