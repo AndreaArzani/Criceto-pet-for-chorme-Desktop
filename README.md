@@ -13,8 +13,9 @@ Disponibile come **estensione per Chrome / Firefox**.
 * **Targhetta col nome**: passando il mouse sopra o cliccando compare una targhetta nera con il nome in bianco
 * **Più criceti**: `Alt` + `Maiusc` + `N` ne fa comparire un altro (fino a `MAX_PETS`), ognuno prende il primo nome libero della lista `NAMES`
 * Il muso si gira sempre verso il cursore, a destra e a sinistra (lo sprite viene specchiato)
+* Quando il cursore è fermo si sposta di poco attorno al suo posto, senza allontanarsi (vagabondaggio)
 * **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Rinomina…*, *Nuovo criceto*, *Colore*, *Nascondi tutti*
-* **6 colorazioni** (dorato, bianco, nero, grigio, cannella, menta); la scelta è salvata e sopravvive al riavvio
+* **6 colorazioni** (dorato, bianco, nero, grigio, cannella, menta): **ogni criceto ha la sua**, i nuovi prendono la prima libera e si cambia dal menu del singolo criceto; la scelta del primo è salvata e sopravvive al riavvio
 * `Alt` + `Maiusc` + `H` per nasconderlo o mostrarlo
 * Leggero: nessuna richiesta di rete, nessun dato raccolto, il canvas si ridisegna solo al cambio di frame
 
@@ -64,6 +65,8 @@ In cima a `hamster.js` ci sono le impostazioni:
 | `MAX_PETS` | Numero massimo di criceti sulla pagina | `8` |
 | `SPACING` | Distanza in px tra i criceti quando si avvicinano al cursore | `64` |
 | `TAG_MS` | Per quanto resta visibile la targhetta dopo un click | `2500` |
+| `WANDER_RADIUS` | Di quanto si allontana vagabondando col cursore fermo (px) | `26` |
+| `WANDER_SPEED` | Velocità del vagabondaggio (px al secondo) | `52` |
 
 ## Come sono nati gli sprite
 

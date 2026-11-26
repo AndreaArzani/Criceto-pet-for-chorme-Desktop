@@ -21,6 +21,9 @@
   const TAG_MS = 2500;       // ms di targhetta dopo un click
   const SPACING = 64;        // px extra tra un criceto e l'altro vicino al cursore
   const MAX_PETS = 8;        // oltre questo numero non se ne aggiungono
+  const WANDER_RADIUS = 26;  // di quanto si sposta a zonzo quando il cursore è fermo
+  const WANDER_SPEED = 52;   // velocità del vagabondaggio (px al secondo)
+  const WANDER_PAUSE = [1100, 3200]; // pausa tra uno spostamento e l'altro (ms)
   const NAMES = ['Luna', 'Siria', 'Andrea', 'Coto', 'Luffy', 'Pixy'];
   const STORAGE_KEY = 'criceto.colore';
 
@@ -94,18 +97,17 @@
   document.documentElement.appendChild(host);
 
   // ---------- Sprite: i frame sono indici di palette, il colore arriva dalla colorazione ----------
-  let palIdx = 0;
-  const palette = () => SPRITES.palettes[palIdx];
+  let defaultPal = 0;                 // colorazione del primo criceto (persistita)
   const bitmaps = new Map();
 
-  function bitmap(state, index) {
+  function bitmap(pal, state, index) {
     const frames = SPRITES.frames[state];
-    const key = palIdx + '|' + state + '|' + (index % frames.length);
+    const key = pal + '|' + state + '|' + (index % frames.length);
     const cached = bitmaps.get(key);
     if (cached) return cached;
 
     const rows = frames[index % frames.length].px.split('\n');
-    const colors = palette().colors;
+    const colors = SPRITES.palettes[pal].colors;
     const c = document.createElement('canvas');
     c.width = SPRITES.width;
     c.height = SPRITES.height;
@@ -146,13 +148,18 @@
     },
   };
 
-  function setPalette(index, save) {
+  /** Cambia la colorazione di UN criceto: ognuno ha la sua. */
+  function setPalette(pet, index, save) {
     const n = SPRITES.palettes.length;
-    palIdx = ((index % n) + n) % n;
-    for (const p of pets) p.drawn = '';   // forza il ridisegno di tutti
-    if (save) store.set(STORAGE_KEY, palIdx);
+    pet.pal = ((index % n) + n) % n;
+    pet.drawn = '';                      // forza il ridisegno di quel criceto
+    if (save) store.set(STORAGE_KEY, pet.pal);
   }
-  store.get(STORAGE_KEY, (v) => { if (typeof v === 'number') setPalette(v, false); });
+  store.get(STORAGE_KEY, (v) => {
+    if (typeof v !== 'number') return;
+    defaultPal = ((v % SPRITES.palettes.length) + SPRITES.palettes.length) % SPRITES.palettes.length;
+    if (pets[0]) setPalette(pets[0], defaultPal, false);   // arriva async: ricolora il primo
+  });
 
   // ---------- Stato globale ----------
   const pets = [];
@@ -160,7 +167,7 @@
   let sleepTimer = 0, hidden = false, menuPet = null, menuOpen = false, last = 0, raf = 0;
 
   // ---------- Un criceto ----------
-  function createPet(name) {
+  function createPet(name, pal) {
     const el = div('pet');
     const hop = div('hop', el);
     const canvas = document.createElement('canvas');
@@ -176,11 +183,12 @@
 
     const slot = pets.length;
     const pet = {
-      name, el, hop, canvas, ctx, zzz, tag, slot,
+      name, pal, el, hop, canvas, ctx, zzz, tag, slot,
       x: innerWidth - 100 - slot * 44,
       y: innerHeight - 60 - (slot % 2) * 46,
       facing: 1, state: 'idle', frame: 0, frameAt: 0,
       happyUntil: 0, asleep: false, drawn: '', hover: false, tagUntil: 0,
+      wanderTo: null, nextWander: 0,
     };
     if (pet.x < SIZE) pet.x = SIZE;
     if (pet.y < SIZE) pet.y = SIZE;
@@ -207,9 +215,17 @@
     return NAMES.find((n) => !used.has(n)) || 'Criceto ' + (pets.length + 1);
   }
 
+  /** Prima colorazione non ancora usata sulla pagina. */
+  function nextPalette() {
+    const used = new Set(pets.map((p) => p.pal));
+    for (let i = 0; i < SPRITES.palettes.length; i++) if (!used.has(i)) return i;
+    return pets.length % SPRITES.palettes.length;
+  }
+
   function spawn(name) {
     if (pets.length >= MAX_PETS) return null;
-    const pet = createPet(name || nextName());
+    const pal = pets.length === 0 ? defaultPal : nextPalette();
+    const pet = createPet(name || nextName(), pal);
     armSleep();
     return pet;
   }
@@ -221,7 +237,7 @@
   }
 
   function paint(pet, state, index) {
-    const key = palIdx + '|' + pet.facing + '|' + state + '|' + index;
+    const key = pet.pal + '|' + pet.facing + '|' + state + '|' + index;
     if (key === pet.drawn) return;
     pet.drawn = key;
     const ctx = pet.ctx;
@@ -229,7 +245,7 @@
     ctx.clearRect(0, 0, SIZE, SIZE);
     // il verso è dato dal canvas: il muso guarda sempre il cursore
     if (pet.facing < 0) ctx.setTransform(-1, 0, 0, 1, SIZE, 0);
-    ctx.drawImage(bitmap(state, index), 0, 0, SIZE, SIZE);
+    ctx.drawImage(bitmap(pet.pal, state, index), 0, 0, SIZE, SIZE);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -254,25 +270,63 @@
   }
 
   function step(pet, now, dt) {
-    const dx = tx - pet.x, dy = ty - pet.y;
-    const dist = Math.hypot(dx, dy) || 0.001;
     const ring = pet.slot * SPACING;                     // ognuno ha il suo posto attorno al cursore
-    const gap = dist - (pet.asleep ? 6 + ring : STOP_DISTANCE + ring);
+    let goalX = tx, goalY = ty;
+    let stop = STOP_DISTANCE + ring;
+
+    if (pet.asleep) {
+      stop = 6 + ring;                                   // si acciambella sul cursore
+    } else {
+      const distCursor = Math.hypot(tx - pet.x, ty - pet.y);
+
+      // cursore fermo e gia' arrivato: si sposta di poco nei paraggi
+      if (!pet.wanderTo && distCursor <= stop + 4 && now > pet.nextWander) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = 8 + Math.random() * (WANDER_RADIUS - 8);
+        let wx = pet.x + Math.cos(ang) * r;
+        let wy = pet.y + Math.sin(ang) * r * 0.8;
+        const dxw = wx - tx, dyw = wy - ty;               // resta nel recinto attorno al cursore
+        const dw = Math.hypot(dxw, dyw) || 1;
+        if (dw > stop + WANDER_RADIUS) {
+          wx = tx + (dxw / dw) * (stop + WANDER_RADIUS);
+          wy = ty + (dyw / dw) * (stop + WANDER_RADIUS);
+        }
+        pet.wanderTo = {
+          x: Math.min(Math.max(wx, SIZE / 2), innerWidth - SIZE / 2),
+          y: Math.min(Math.max(wy, SIZE / 2), innerHeight - SIZE / 2),
+        };
+      }
+
+      if (pet.wanderTo) {
+        goalX = pet.wanderTo.x;
+        goalY = pet.wanderTo.y;
+        stop = 0;
+      }
+    }
+
+    const dx = goalX - pet.x, dy = goalY - pet.y;
+    const dist = Math.hypot(dx, dy) || 0.001;
+    const gap = dist - stop;
     let moving = false, speed = 0;
 
     if (gap > 1) {
-      speed = pet.asleep ? SLEEP_SPEED : Math.min(MAX_SPEED, 20 + gap * 4);
+      speed = pet.asleep ? SLEEP_SPEED
+        : pet.wanderTo ? WANDER_SPEED
+          : Math.min(MAX_SPEED, 20 + gap * 4);
       const s = Math.min(speed * dt, gap);
       pet.x += (dx / dist) * s;
       pet.y += (dy / dist) * s;
       moving = true;
       renderPos(pet);
+    } else if (pet.wanderTo) {
+      pet.wanderTo = null;                               // arrivato: pausa, poi si muove ancora
+      pet.nextWander = now + WANDER_PAUSE[0] + Math.random() * (WANDER_PAUSE[1] - WANDER_PAUSE[0]);
     }
 
-    // il muso segue sempre il cursore, anche da fermo o acciambellato
-    if (!pet.asleep && Math.abs(dx) > 6) {
-      const f = dx > 0 ? 1 : -1;
-      if (f !== pet.facing) pet.facing = f;
+    // il muso segue la direzione di marcia e, da fermo, il cursore
+    if (!pet.asleep) {
+      const faceDx = moving ? dx : tx - pet.x;
+      if (Math.abs(faceDx) > 6) pet.facing = faceDx > 0 ? 1 : -1;
     }
 
     animate(pet, now, moving, speed);
@@ -294,7 +348,10 @@
     clearTimeout(sleepTimer);
     sleepTimer = setTimeout(() => {
       if (hidden || menuOpen) return;
-      for (const pet of pets) if (!pet.asleep) pet.asleep = true;
+      for (const pet of pets) {
+        pet.wanderTo = null;
+        if (!pet.asleep) pet.asleep = true;
+      }
       startLoop();
     }, SLEEP_AFTER);
   }
@@ -375,7 +432,9 @@
     item(pets.length < MAX_PETS ? 'Nuovo criceto' : 'Massimo raggiunto', () => {
       if (pets.length < MAX_PETS) spawn();
     });
-    item('Colore: ' + palette().label, () => setPalette(palIdx + 1, true));
+    item('Colore: ' + SPRITES.palettes[pet.pal].label, (p) => {
+      if (p) setPalette(p, p.pal + 1, true);
+    });
     item('Nascondi tutti  (Alt+Maiusc+H)', () => setHidden(true));
 
     menu.classList.add('on');
@@ -398,6 +457,7 @@
     ty = e.clientY;
     if (moved > 4) {
       if (pets.some((p) => p.asleep)) wakeAll();
+      for (const pet of pets) pet.wanderTo = null;   // torna a inseguire il cursore
       armSleep();                        // ogni movimento rimanda il sonno
     }
     startLoop();
