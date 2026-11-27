@@ -163,7 +163,7 @@
   }
 
   function stepBall(now, dt) {
-    if (!ball) return;
+    if (!ball || hidden) return;
     const b = ball;
     b.vy += BALL_GRAVITY * dt;
     b.x += b.vx * dt;
@@ -187,7 +187,7 @@
 
   /** La palla la rincorre un criceto solo, il più vicino, e solo quando è ferma. */
   function updateBallChaser() {
-    if (!ball) return;
+    if (!ball || hidden) return;
     if (!ball.rest) { ball.chaser = null; return; }
     let best = null, bestD = Infinity;
     for (const pet of pets) {
@@ -263,6 +263,31 @@
   let tx = innerWidth - 120, ty = innerHeight - 80;   // posizione del cursore
   let sleepTimer = 0, hidden = false, menuPet = null, menuOpen = false, last = 0, raf = 0;
 
+  // ---------- Trascinamento: un solo listener per tutti i criceti ----------
+  let dragging = null;                      // il criceto che stai tenendo in mano
+
+  function endDrag() {
+    const pet = dragging;
+    if (!pet) return;
+    dragging = null;
+    pet.dragging = false;
+    pet.el.classList.remove('grabbed');
+    try { pet.el.releasePointerCapture(pet.dragId); } catch (_) { /* niente */ }
+    const speed = Math.hypot(pet.vx, pet.vy);
+    if (speed > 140) {                      // lancio con la velocità residua
+      pet.fly = {
+        vx: clamp(pet.vx, -1700, 1700),
+        vy: clamp(pet.vy, -1700, 1700),
+        grounded: false,
+      };
+    }
+    pet.tagUntil = performance.now() + TAG_MS;
+    armSleep();
+    queueSave();
+  }
+  addEventListener('pointerup', endDrag);
+  addEventListener('pointercancel', endDrag);
+
   // ---------- Un criceto ----------
   function createPet(name, pal, pos) {
     const el = div('pet');
@@ -306,11 +331,9 @@
     el.addEventListener('mouseleave', () => { pet.hover = false; });
 
     // ---------- Trascinamento: segue il puntatore, al rilascio vola con inerzia ----------
-    let dragId = null, lastX = 0, lastY = 0, lastT = 0;
-
     el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      dragId = e.pointerId;
+      if (e.button !== 0 || dragging) return;
+      dragging = pet;
       pet.dragging = true;
       pet.dragMoved = 0;
       pet.fly = null;
@@ -319,54 +342,33 @@
       clearTimeout(sleepTimer);
       pet.dx = e.clientX - pet.x;
       pet.dy = e.clientY - pet.y;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      lastT = performance.now();
+      pet.dragId = e.pointerId;
+      pet.dragX = e.clientX;
+      pet.dragY = e.clientY;
+      pet.dragAt = performance.now();
       pet.vx = 0;
       pet.vy = 0;
       el.classList.add('grabbed');
       pet.tagUntil = performance.now() + TAG_MS;
-      try { el.setPointerCapture(dragId); } catch (_) { /* puntatore sintetico */ }
+      try { el.setPointerCapture(pet.dragId); } catch (_) { /* puntatore sintetico */ }
       e.preventDefault();
       startLoop();
     });
 
     el.addEventListener('pointermove', (e) => {
-      if (!pet.dragging || e.pointerId !== dragId) return;
+      if (dragging !== pet || e.pointerId !== pet.dragId) return;
       const now = performance.now();
-      const dtm = Math.max(1, now - lastT) / 1000;
-      pet.dragMoved += Math.hypot(e.clientX - lastX, e.clientY - lastY);
+      const dtm = Math.max(1, now - pet.dragAt) / 1000;
+      pet.dragMoved += Math.hypot(e.clientX - pet.dragX, e.clientY - pet.dragY);
       pet.x = clamp(e.clientX - pet.dx, SIZE / 2, innerWidth - SIZE / 2);
       pet.y = clamp(e.clientY - pet.dy, SIZE / 2, innerHeight - SIZE / 2);
-      pet.vx = ((e.clientX - lastX) / dtm) * 0.6 + pet.vx * 0.4;
-      pet.vy = ((e.clientY - lastY) / dtm) * 0.6 + pet.vy * 0.4;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      lastT = now;
+      pet.vx = ((e.clientX - pet.dragX) / dtm) * 0.6 + pet.vx * 0.4;
+      pet.vy = ((e.clientY - pet.dragY) / dtm) * 0.6 + pet.vy * 0.4;
+      pet.dragX = e.clientX;
+      pet.dragY = e.clientY;
+      pet.dragAt = now;
       renderPos(pet);
     });
-
-    const endDrag = () => {
-      if (!pet.dragging) return;
-      pet.dragging = false;
-      el.classList.remove('grabbed');
-      try { el.releasePointerCapture(dragId); } catch (_) { /* niente */ }
-      const speed = Math.hypot(pet.vx, pet.vy);
-      if (speed > 140) {                                   // lancio con la velocità residua
-        pet.fly = {
-          vx: clamp(pet.vx, -1700, 1700),
-          vy: clamp(pet.vy, -1700, 1700),
-          grounded: false,
-        };
-      }
-      pet.tagUntil = performance.now() + TAG_MS;
-      armSleep();
-      queueSave();
-    };
-    el.addEventListener('pointerup', endDrag);
-    el.addEventListener('pointercancel', endDrag);
-    window.addEventListener('pointerup', endDrag);       // se la cattura non regge
-    window.addEventListener('pointercancel', endDrag);
 
     pets.push(pet);
     return pet;
@@ -735,6 +737,7 @@
   function setHidden(value) {
     hidden = value;
     for (const pet of pets) pet.el.style.display = hidden ? 'none' : '';
+    if (ball) ball.el.style.display = hidden ? 'none' : '';   // la pallina sparisce insieme a loro
     if (hidden) {
       closeMenu();
       clearTimeout(sleepTimer);
