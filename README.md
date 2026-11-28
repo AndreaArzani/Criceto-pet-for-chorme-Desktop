@@ -15,11 +15,12 @@ Disponibile come **estensione per Chrome / Firefox**.
 * Il muso si gira sempre verso il cursore, a destra e a sinistra (lo sprite viene specchiato)
 * Quando il cursore è fermo si sposta di poco attorno al suo posto, senza allontanarsi (vagabondaggio)
 * **Trascinalo**: tienilo premuto e portalo dove vuoi; se lo lasci mentre lo muovi vola con l'inerzia, rimbalza sui bordi della finestra e si ferma
-* **Pallina**: dal menu *Lancia la palla* compare una pallina che cade e rimbalza; quando si ferma il criceto più vicino la rincorre, la calcia e si rallegra (dopo qualche calcio sparisce da sola)
-* **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Rinomina…*, *Nuovo criceto*, *Lancia la palla*, *Colore*, *Nascondi tutti*
+* **Pallina**: dal menu *Lancia la palla* compare una pallina che cade e rimbalza; quando si ferma il criceto più vicino la rincorre, la calcia e si rallegra (dopo qualche calcio sparisce da sola). La pallina si può anche **prendere col mouse e rilanciare** dove vuoi
+* **Ognuno decide se seguire il mouse**: dal menu *Smetti di seguire il mouse* quel criceto smette di inseguire il puntatore e gironzola sul posto (col menu *Segui il mouse* ricomincia). Gli altri continuano come prima
+* **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Segui / Smetti di seguire il mouse*, *Rinomina…*, *Nuovo criceto*, *Lancia la palla*, *Colore*, *Nascondi tutti*
 * **6 colorazioni** (dorato, bianco, nero, grigio, cannella, menta): **ogni criceto ha la sua**, i nuovi prendono la prima libera e si cambia dal menu del singolo criceto
 * `Alt` + `Maiusc` + `H` per nasconderlo o mostrarlo
-* **Persistente**: nome, colore e posizione di ogni criceto sopravvivono al reload della pagina (e al riavvio del browser)
+* **Persistente**: nome, colore, posizione e scelta di seguire il mouse di ogni criceto sopravvivono al reload della pagina (e al riavvio del browser)
 * Leggero: nessuna richiesta di rete, nessun dato raccolto, il canvas si ridisegna solo al cambio di frame
 
 ## Struttura
@@ -143,4 +144,4 @@ partenza, non rilegge i progetti già salvati.
 
 Il codice non effettua richieste di rete e non legge né salva dati: vive in uno Shadow DOM e
 reagisce solo ai movimenti del mouse e al click sul criceto. L'unica cosa salvata è la lista dei
-criceti (nome, colore, posizione) in `chrome.storage.local`, su questo dispositivo.
+criceti (nome, colore, posizione, se segue il mouse) in `chrome.storage.local`, su questo dispositivo.

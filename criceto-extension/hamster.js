@@ -67,7 +67,9 @@
     @keyframes heart{0%{opacity:0;transform:translate(0,0) scale(.5)}20%{opacity:1}
       100%{opacity:0;transform:translate(var(--dx),-40px) scale(1.2)}}
 
-    .ball{position:fixed;top:0;left:0;width:14px;height:14px;pointer-events:none;will-change:transform}
+    .ball{position:fixed;top:0;left:0;width:14px;height:14px;pointer-events:auto;cursor:grab;
+      will-change:transform;touch-action:none}
+    .ball.grabbed{cursor:grabbing}
     .ball canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
     .pet.grabbed .hop{transform:scale(1.07);filter:drop-shadow(0 4px 4px rgba(0,0,0,.25))}
 
@@ -157,13 +159,51 @@
       born: performance.now(),
       expireAt: 0,
       chaser: null,
+      dragging: false, dragId: 0, dragAt: 0, mx: 0, my: 0, dx: 0, dy: 0,
     };
+
+    // ---------- Si può prendere anche la pallina e rilanciarla ----------
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !ball || ball.dragging || dragging) return;
+      const b = ball;
+      b.dragging = true;
+      b.dragId = e.pointerId;
+      b.dragAt = performance.now();
+      b.mx = e.clientX;
+      b.my = e.clientY;
+      b.dx = e.clientX - b.x;               // presa sfalsata: la pallina non salta in mano
+      b.dy = e.clientY - b.y;
+      b.vx = 0;
+      b.vy = 0;
+      b.rest = false;
+      b.chaser = null;
+      el.classList.add('grabbed');
+      try { el.setPointerCapture(b.dragId); } catch (_) { /* puntatore sintetico */ }
+      e.preventDefault();
+      startLoop();
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      const b = ball;
+      if (!b || !b.dragging || e.pointerId !== b.dragId) return;
+      const now = performance.now();
+      const dtm = Math.max(1, now - b.dragAt) / 1000;
+      b.vx = ((e.clientX - b.mx) / dtm) * 0.6 + b.vx * 0.4;
+      b.vy = ((e.clientY - b.my) / dtm) * 0.6 + b.vy * 0.4;
+      b.mx = e.clientX;
+      b.my = e.clientY;
+      b.dragAt = now;
+      b.x = clamp(e.clientX - b.dx, BALL_RADIUS, innerWidth - BALL_RADIUS);
+      b.y = clamp(e.clientY - b.dy, BALL_RADIUS, innerHeight - BALL_RADIUS);
+      renderBall();
+    });
+
     renderBall();
     startLoop();
   }
 
   function stepBall(now, dt) {
-    if (!ball || hidden) return;
+    if (!ball || hidden || ball.dragging) return;   // in mano all'utente: nessuna fisica
     const b = ball;
     b.vy += BALL_GRAVITY * dt;
     b.x += b.vx * dt;
@@ -187,7 +227,8 @@
 
   /** La palla la rincorre un criceto solo, il più vicino, e solo quando è ferma. */
   function updateBallChaser() {
-    if (!ball || hidden) return;
+    if (!ball) return;
+    if (hidden || ball.dragging) { ball.chaser = null; return; }
     if (!ball.rest) { ball.chaser = null; return; }
     let best = null, bestD = Infinity;
     for (const pet of pets) {
@@ -266,7 +307,27 @@
   // ---------- Trascinamento: un solo listener per tutti i criceti ----------
   let dragging = null;                      // il criceto che stai tenendo in mano
 
+  /** Rilascio della pallina: vola con la velocità che aveva la mano. */
+  function endBallDrag() {
+    if (!ball || !ball.dragging) return;
+    const b = ball;
+    b.dragging = false;
+    b.el.classList.remove('grabbed');
+    try { b.el.releasePointerCapture(b.dragId); } catch (_) { /* niente */ }
+    if (Math.hypot(b.vx, b.vy) > 120) {
+      b.vx = clamp(b.vx, -1600, 1600);
+      b.vy = clamp(b.vy, -1600, 1600);
+    } else {
+      b.vx = 0;
+      b.vy = 0;
+    }
+    b.kicks = 0;                                       // rilanciata: si ricomincia a contare
+    b.expireAt = performance.now() + 20000;            // e torna ad avere vita
+    startLoop();
+  }
+
   function endDrag() {
+    endBallDrag();
     const pet = dragging;
     if (!pet) return;
     dragging = null;
@@ -289,7 +350,7 @@
   addEventListener('pointercancel', endDrag);
 
   // ---------- Un criceto ----------
-  function createPet(name, pal, pos) {
+  function createPet(name, pal, pos, follow) {
     const el = div('pet');
     const hop = div('hop', el);
     const canvas = document.createElement('canvas');
@@ -310,6 +371,7 @@
       y: pos ? clamp(pos.y, SIZE / 2, innerHeight - SIZE / 2) : innerHeight - 60 - (slot % 2) * 46,
       facing: 1, state: 'idle', frame: 0, frameAt: 0,
       happyUntil: 0, asleep: false, drawn: '', hover: false, tagUntil: 0,
+      follow: follow !== false,          // false: non insegue il mouse, gironzola sul posto
       wanderTo: null, nextWander: 0, moving: false,
       dragging: false, dragMoved: 0, fly: null, vx: 0, vy: 0,
     };
@@ -332,7 +394,7 @@
 
     // ---------- Trascinamento: segue il puntatore, al rilascio vola con inerzia ----------
     el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || dragging) return;
+      if (e.button !== 0 || dragging || (ball && ball.dragging)) return;
       dragging = pet;
       pet.dragging = true;
       pet.dragMoved = 0;
@@ -386,12 +448,12 @@
     return pets.length % SPRITES.palettes.length;
   }
 
-  function spawn(name, pal, pos) {
+  function spawn(name, pal, pos, follow) {
     if (pets.length >= MAX_PETS) return null;
     const n = SPRITES.palettes.length;
     const wanted = Number.isInteger(pal) ? ((pal % n) + n) % n
       : pets.length === 0 ? defaultPal : nextPalette();
-    const pet = createPet(name || nextName(), wanted, pos);
+    const pet = createPet(name || nextName(), wanted, pos, follow);
     armSleep();
     queueSave();
     return pet;
@@ -401,7 +463,9 @@
   let saveTimer = 0;
   const snapshot = () => ({
     v: 1,
-    pets: pets.map((p) => ({ name: p.name, pal: p.pal, x: Math.round(p.x), y: Math.round(p.y) })),
+    pets: pets.map((p) => ({
+      name: p.name, pal: p.pal, x: Math.round(p.x), y: Math.round(p.y), follow: p.follow ? 1 : 0,
+    })),
   });
   function queueSave() {
     clearTimeout(saveTimer);
@@ -420,7 +484,7 @@
           if (!p || typeof p !== 'object') continue;
           const pos = Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null;
           const pet = spawn(typeof p.name === 'string' ? p.name : undefined,
-            Number.isInteger(p.pal) ? p.pal : undefined, pos);
+            Number.isInteger(p.pal) ? p.pal : undefined, pos, p.follow !== 0);
           if (pet) pet.nextWander = performance.now() + 800;
         }
         if (!pets.length) {
@@ -510,10 +574,14 @@
     }
     if (pet.fly) { flyStep(pet, now, dt); return; }
 
-    const ring = pet.slot * SPACING;                     // ognuno ha il suo posto attorno al cursore
+    // chi ha smesso di seguire il mouse gira attorno a se stesso, non al cursore
+    const follow = pet.follow !== false;
+    const ax = follow ? tx : pet.x;
+    const ay = follow ? ty : pet.y;
+    const ring = follow ? pet.slot * SPACING : 0;        // ognuno ha il suo posto attorno al cursore
     const chasing = !!ball && ball.chaser === pet && !pet.asleep;
-    let goalX = tx, goalY = ty;
-    let stop = STOP_DISTANCE + ring;
+    let goalX = ax, goalY = ay;
+    let stop = follow ? STOP_DISTANCE + ring : 0;
 
     if (chasing) {                                       // rincorre la pallina ferma
       pet.wanderTo = null;
@@ -521,21 +589,21 @@
       goalY = ball.y;
       stop = BALL_RADIUS + 9;
     } else if (pet.asleep) {
-      stop = 6 + ring;                                   // si acciambella sul cursore
+      stop = follow ? 6 + ring : 0;                      // si acciambella sul cursore
     } else {
-      const distCursor = Math.hypot(tx - pet.x, ty - pet.y);
+      const distAnchor = Math.hypot(ax - pet.x, ay - pet.y);
 
-      // cursore fermo e gia' arrivato: si sposta di poco nei paraggi
-      if (!pet.wanderTo && distCursor <= stop + 4 && now > pet.nextWander) {
+      // fermo e gia' arrivato: si sposta di poco nei paraggi
+      if (!pet.wanderTo && distAnchor <= stop + 4 && now > pet.nextWander) {
         const ang = Math.random() * Math.PI * 2;
         const r = 8 + Math.random() * (WANDER_RADIUS - 8);
-        let wx = pet.x + Math.cos(ang) * r;
-        let wy = pet.y + Math.sin(ang) * r * 0.8;
-        const dxw = wx - tx, dyw = wy - ty;               // resta nel recinto attorno al cursore
+        let wx = ax + Math.cos(ang) * r;
+        let wy = ay + Math.sin(ang) * r * 0.8;
+        const dxw = wx - ax, dyw = wy - ay;               // resta nel recinto attorno al punto
         const dw = Math.hypot(dxw, dyw) || 1;
         if (dw > stop + WANDER_RADIUS) {
-          wx = tx + (dxw / dw) * (stop + WANDER_RADIUS);
-          wy = ty + (dyw / dw) * (stop + WANDER_RADIUS);
+          wx = ax + (dxw / dw) * (stop + WANDER_RADIUS);
+          wy = ay + (dyw / dw) * (stop + WANDER_RADIUS);
         }
         pet.wanderTo = {
           x: Math.min(Math.max(wx, SIZE / 2), innerWidth - SIZE / 2),
@@ -569,9 +637,9 @@
       pet.nextWander = now + WANDER_PAUSE[0] + Math.random() * (WANDER_PAUSE[1] - WANDER_PAUSE[0]);
     }
 
-    // il muso segue la direzione di marcia e, da fermo, il cursore
+    // il muso segue la direzione di marcia e, da fermo, il cursore (se lo segue)
     if (!pet.asleep) {
-      const faceDx = moving ? dx : tx - pet.x;
+      const faceDx = moving ? dx : (follow ? tx - pet.x : 0);
       if (Math.abs(faceDx) > 6) pet.facing = faceDx > 0 ? 1 : -1;
     }
 
@@ -687,6 +755,14 @@
       if (p.asleep) wakeAll(); else p.asleep = true;
       startLoop();
     });
+    item(pet.follow ? 'Smetti di seguire il mouse' : 'Segui il mouse', (p) => {
+      if (!p) return;
+      p.follow = !p.follow;
+      p.wanderTo = null;
+      p.nextWander = performance.now() + 400;
+      queueSave();
+      startLoop();
+    });
     item('Rinomina…', (p) => {
       if (!p) return;
       let name = null;
@@ -726,8 +802,11 @@
     tx = e.clientX;
     ty = e.clientY;
     if (moved > 4) {
-      if (pets.some((p) => p.asleep)) wakeAll();
-      for (const pet of pets) pet.wanderTo = null;   // torna a inseguire il cursore
+      for (const pet of pets) {
+        if (!pet.follow) continue;                   // chi non segue il mouse resta per conto suo
+        pet.wanderTo = null;                         // torna a inseguire il cursore
+        if (pet.asleep) { pet.asleep = false; pet.happyUntil = 0; }
+      }
       armSleep();                        // ogni movimento rimanda il sonno
     }
     startLoop();
@@ -739,6 +818,7 @@
     for (const pet of pets) pet.el.style.display = hidden ? 'none' : '';
     if (ball) ball.el.style.display = hidden ? 'none' : '';   // la pallina sparisce insieme a loro
     if (hidden) {
+      endBallDrag();                                         // niente pallina in mano
       closeMenu();
       clearTimeout(sleepTimer);
     } else {
