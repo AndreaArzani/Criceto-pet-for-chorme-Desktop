@@ -17,9 +17,10 @@ Disponibile come **estensione per Chrome / Firefox**.
 * **Trascinalo**: tienilo premuto e portalo dove vuoi; se lo lasci mentre lo muovi vola con l'inerzia, rimbalza sui bordi della finestra e si ferma
 * **Pallina**: dal menu *Lancia la palla* compare una pallina che cade e rimbalza; quando si ferma il criceto più vicino la rincorre, la calcia e si rallegra (dopo qualche calcio sparisce da sola). La pallina si può anche **prendere col mouse e rilanciare** dove vuoi
 * **Ognuno decide se seguire il mouse**: dal menu *Smetti di seguire il mouse* quel criceto smette di inseguire il puntatore e gironzola sul posto (col menu *Segui il mouse* ricomincia). Gli altri continuano come prima
-* **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Segui / Smetti di seguire il mouse*, *Rinomina…*, *Nuovo criceto*, *Lancia la palla*, *Colore*, *Nascondi tutti*
+* **Tutti insieme**: `Alt` + `Maiusc` + `S` ferma di colpo l'inseguimento del mouse per **tutti** i criceti, senza aprire il menu di ognuno (dal menu *Tutti: smetti di seguire il mouse*, o *Tutti: segui il mouse* per farli ripartire)
+* **Tasto destro** sul criceto: menu con *Accarezza*, *Dormi qui*, *Segui / Smetti di seguire il mouse*, *Tutti: smetti / segui il mouse*, *Rinomina…*, *Nuovo criceto*, *Lancia la palla*, *Colore*, *Nascondi tutti*
 * **6 colorazioni** (dorato, bianco, nero, grigio, cannella, menta): **ogni criceto ha la sua**, i nuovi prendono la prima libera e si cambia dal menu del singolo criceto
-* `Alt` + `Maiusc` + `H` per nasconderlo o mostrarlo
+* `Alt` + `Maiusc` + `H` per nasconderlo o mostrarlo, `Alt` + `Maiusc` + `S` per far smettere di seguire il mouse a tutti
 * **Persistente**: nome, colore, posizione e scelta di seguire il mouse di ogni criceto sopravvivono al reload della pagina (e al riavvio del browser)
 * Leggero: nessuna richiesta di rete, nessun dato raccolto, il canvas si ridisegna solo al cambio di frame
 

@@ -692,6 +692,18 @@
     }, SLEEP_AFTER);
   }
 
+  /** Tutti insieme: smettono (o ricominciano) a inseguire il mouse, con un solo comando. */
+  function setFollowAll(follow) {
+    for (const pet of pets) {
+      pet.follow = follow;
+      pet.wanderTo = null;
+      pet.nextWander = performance.now() + 400;
+      pet.tagUntil = performance.now() + TAG_MS;   // la targhetta mostra chi è stato toccato
+    }
+    queueSave();
+    startLoop();
+  }
+
   function wakeAll() {
     for (const pet of pets) {
       pet.asleep = false;
@@ -781,6 +793,9 @@
     item('Colore: ' + SPRITES.palettes[pet.pal].label, (p) => {
       if (p) setPalette(p, p.pal + 1);       // cambia solo questo criceto
     });
+    const someFollow = pets.some((p) => p.follow);
+    item((someFollow ? 'Tutti: smetti di seguire il mouse' : 'Tutti: segui il mouse')
+      + '  (Alt+Maiusc+S)', () => setFollowAll(!someFollow));
     item('Nascondi tutti  (Alt+Maiusc+H)', () => setHidden(true));
 
     menu.classList.add('on');
@@ -832,6 +847,9 @@
     if (e.code === 'KeyH') {
       e.preventDefault();
       setHidden(!hidden);
+    } else if (e.code === 'KeyS') {
+      e.preventDefault();
+      setFollowAll(false);                         // tutti smettono in una volta
     } else if (e.code === 'KeyN') {
       e.preventDefault();
       const pet = spawn();
